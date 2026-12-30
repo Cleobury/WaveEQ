@@ -42,4 +42,4 @@ Everything except `second` runs on every push, and the pictures are attached to 
 
 1. Change `WEQ_VERSION` in `src/shared.hpp` and the version in `release-readme.txt`.
 2. Update `CHANGELOG.md` and `release-notes.md`.
-3. Push a tag such as `v0.3.0`. The release is made once the build and tests pass.
+3. Push a tag such as `v0.3.0`, or publish a release with that tag on GitHub. `WaveEQ.zip` is attached once the build and tests pass.
