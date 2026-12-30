@@ -1,0 +1,6 @@
+[submodule "third_party/ZLEqualizer"]
+	path = third_party/ZLEqualizer
+	url = https://github.com/ZL-Audio/ZLEqualizer
+[submodule "third_party/vst3sdk"]
+	path = third_party/vst3sdk
+	url = https://github.com/steinbergmedia/vst3sdk

@@ -1,0 +1,60 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install ziglang==0.17.1
+      - run: ./setup.sh
+      - name: Audio tests
+        run: ./build.sh test
+      - run: ./build.sh package
+      - run: ./build.sh host
+      - uses: actions/upload-artifact@v4
+        with: { name: WaveEQ, path: build/WaveEQ.zip, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-files
+          path: |
+            build/WaveEQ.dll
+            build/host_test.exe
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: test-files, path: build }
+      - name: Use the plugin in a test mixer
+        shell: cmd
+        run: build\host_test.exe build\WaveEQ.dll
+      - name: Pictures of the window
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem build/*.bmp | ForEach-Object { $i = [Drawing.Image]::FromFile($_); $i.Save(($_.FullName -replace 'bmp$', 'png')); $i.Dispose() }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: build/*.png }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: WaveEQ }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" WaveEQ.zip --title "WaveEQ ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
