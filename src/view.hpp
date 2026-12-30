@@ -572,7 +572,7 @@ private:
 		hit (c.X, c.Y, c.Width, c.Height, [=, this] { change (sel, [&] (Live& l) { l.autoOn = !on; }); tell (on ? L"Auto-switching is off for " + L.name + L"." : L"Auto-switching is on for " + L.name + L"."); if (!on) { Lock g (gLock); applyRule (gFrontPath); } });
 		button (x + w - 112, y, 112, 34, L"Add games", 1, [this] { showPicker (); });
 		std::vector<Rule> rules; { Lock g (gLock); rules = gRules; }
-		const int cols = w > 760 ? 3 : 2; const float g = 20, cw = (w - g * (cols - 1)) / cols; const float y0 = y + 42, rh = 34; const int rows = (int)((h - 42) / rh);
+		const int cols = w > 1150 ? 3 : 2; const float g = 28, cw = (w - g * (cols - 1)) / cols; const float y0 = y + 42, rh = 34; const int rows = (int)((h - 42) / rh);
 		const int allRows = ((int)rules.size () + cols - 1) / cols, most = std::max (0, allRows - rows); gameRow = std::max (0, std::min (gameRow, most)); const int first = gameRow * cols;
 		auto wheel = [=, this] (int d) { gameRow = std::max (0, std::min (gameRow - d, most)); ++gUi; };
 		hit (x, y0, w, rows * rh).wheel = wheel;
@@ -580,7 +580,7 @@ private:
 		for (int k = first; k < std::min ((int)rules.size (), first + rows * cols); ++k)
 		{
 			const Rule r = rules[k]; const int j = k - first; const float rx = x + (j % cols) * (cw + g), ry = y0 + (j / cols) * rh;
-			Profile p; const bool known = find (r.id, p); const float half = cw * .42f;
+			Profile p; const bool known = find (r.id, p); const float half = cw * .5f;
 			const gp::RectF nr (rx, ry + 2, half - 8, rh - 4); bool front; { Lock g2 (gLock); auto* q = ruleFor (gFrontPath); front = q && *q == r; }
 			if (typing == kRenameGame && r == targetGame) field (rx, ry + 2, half - 8, rh - 5);
 			else { text (r.label, rx - 3, ry + 7, half - 4, 14, front || over (nr) ? kRed : kInk, true); auto& h = hit (nr.X, nr.Y, nr.Width, nr.Height, [=, this] { gameMenu (r); }); h.right = h.click; h.wheel = wheel; }
