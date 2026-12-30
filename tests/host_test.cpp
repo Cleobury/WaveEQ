@@ -28,6 +28,8 @@ static void click (int x, int y) { down (x, y); SendMessage (ch, WM_LBUTTONUP, 0
 static void drag (int x, int y, int x2, int y2) { down (x, y); for (int k = 1; k <= 8; ++k) SendMessage (ch, WM_MOUSEMOVE, 0, MAKELPARAM (x + (x2 - x) * k / 8, y + (y2 - y) * k / 8)); SendMessage (ch, WM_LBUTTONUP, 0, MAKELPARAM (x2, y2)); pump (30); }
 static void typeIn (const wchar_t* s) { HWND e = GetWindow (ch, GW_CHILD); SetWindowTextW (e, s); SendMessage (e, WM_KEYDOWN, VK_RETURN, 0); pump (30); }
 static void shot (const char* n) { SendMessage (ch, WM_MOUSEMOVE, 0, MAKELPARAM (700, 78)); pump (250); RECT r; GetClientRect (ch, &r); HDC d = GetDC (ch), m = CreateCompatibleDC (d); BITMAPINFO b = {}; b.bmiHeader = {sizeof (BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB}; void* px; HBITMAP bm = CreateDIBSection (d, &b, 0, &px, 0, 0); HGDIOBJ o = SelectObject (m, bm); BitBlt (m, 0, 0, r.right, r.bottom, d, 0, 0, SRCCOPY); GdiFlush (); DWORD sz = r.right * r.bottom * 4; BITMAPFILEHEADER h = {0x4d42, 54 + sz, 0, 0, 54}; b.bmiHeader.biHeight = -r.bottom; FILE* f = fopen ((std::string ("build/") + n + ".bmp").c_str (), "wb"); fwrite (&h, 14, 1, f); fwrite (&b.bmiHeader, 40, 1, f); fwrite (px, sz, 1, f); fclose (f); SelectObject (m, o); DeleteObject (bm); DeleteDC (m); ReleaseDC (ch, d); }
+// Draws the window into a file, whatever the size of the screen.
+static void picture (const char* n) { SendMessage (ch, WM_MOUSELEAVE, 0, 0); pump (250); RECT r; GetClientRect (ch, &r); HDC m = CreateCompatibleDC (0); BITMAPINFO b = {}; b.bmiHeader = {sizeof (BITMAPINFOHEADER), r.right, -r.bottom, 1, 32, BI_RGB}; void* px; HBITMAP bm = CreateDIBSection (m, &b, 0, &px, 0, 0); HGDIOBJ o = SelectObject (m, bm); SendMessage (ch, WM_PRINTCLIENT, (WPARAM)m, PRF_CLIENT); GdiFlush (); DWORD sz = r.right * r.bottom * 4; BITMAPFILEHEADER h = {0x4d42, 54 + sz, 0, 0, 54}; FILE* f = fopen ((std::string ("build/") + n + ".bmp").c_str (), "wb"); fwrite (&h, 14, 1, f); fwrite (&b.bmiHeader, 40, 1, f); fwrite (px, sz, 1, f); fclose (f); SelectObject (m, o); DeleteObject (bm); DeleteDC (m); }
 static std::string state (Inst& i) { MemoryStream m; i.c->getState (&m); return std::string (m.getData (), (size_t)m.getSize ()); }
 static bool has (Inst& i, const char* s) { return state (i).find (s) != std::string::npos; }
 static void open (Inst& i, float scale = 1) { view = i.e->createView (ViewType::kEditor); if (scale != 1) { IPlugViewContentScaleSupport* s; if (view->queryInterface (IPlugViewContentScaleSupport::iid, (void**)&s) == 0) { s->setContentScaleFactor (scale); s->release (); } } ViewRect r; view->getSize (&r); win = CreateWindowA ("H", "Test mixer", WS_POPUP | WS_VISIBLE, 0, 0, r.getWidth (), r.getHeight (), 0, 0, 0, 0); view->attached (win, kPlatformTypeHWND); ch = GetWindow (win, GW_CHILD); pump (300); }
@@ -36,11 +38,25 @@ int main (int ac, char** av)
 {
 	setvbuf (stdout, 0, _IONBF, 0);
 	wchar_t ad[MAX_PATH]; SHGetFolderPathW (0, CSIDL_APPDATA, 0, 0, ad); std::wstring file = std::wstring (ad) + L"\\WaveEQ\\settings.txt";
-	const bool second = ac > 2; if (!second) DeleteFileW (file.c_str ());
+	const std::string mode = ac > 2 ? av[2] : ""; const bool second = mode == "second", shots = mode == "shots"; if (!second) DeleteFileW (file.c_str ());
 	HMODULE m = LoadLibraryA (av[1]); if (!m) { printf ("FAIL load %lu\n", GetLastError ()); return 1; }
 	((bool (*) ())GetProcAddress (m, "InitDll")) (); F = ((IPluginFactory * (PLUGIN_API*)())GetProcAddress (m, "GetPluginFactory")) (); F->getClassInfo (0, &ci); printf ("     %s\n", ci.name);
 	WNDCLASSA wc = {}; wc.lpfnWndProc = DefWindowProcA; wc.lpszClassName = "H"; RegisterClassA (&wc);
 	static Inst I[4]; for (auto& i : I) make (i);
+	if (shots) // pictures for the readme, at double size, with a made-up game library
+	{
+		auto put = [] (std::wstring p, const char* t) { for (size_t k = 3; (k = p.find (L'\\', k)) != std::wstring::npos; ++k) CreateDirectoryW (p.substr (0, k).c_str (), 0); if (FILE* f = _wfopen (p.c_str (), L"wb")) { fputs (t, f); fclose (f); } };
+		const char* games[] = {"Ashen Vale", "Backlot Racers", "Cinder Protocol", "Deepwater Station", "Echo Harbour", "Far Meridian", "Glasshouse", "Hollow Circuit", "Iron Tides", "Junction 9", "Kestrel Down", "Lanternfall", "Midnight Freight", "Northlight", "Orbital Decay Club", "Paper Kingdoms", "Quarry", "Rustbound", "Salt and Signal", "Tundra Run", "Undertow", "Vantage Point Zero", "Wildwire", "Yonder"};
+		int k = 0; for (auto* g : games) { std::string t = std::string ("{ \"name\" \"") + g + "\" \"installdir\" \"" + g + "\" }"; wchar_t f[200]; swprintf (f, 200, L"C:\\WaveEQ-sample\\steamapps\\appmanifest_%d.acf", ++k); put (f, t.c_str ()); put (std::wstring (L"C:\\WaveEQ-sample\\steamapps\\common\\") + std::wstring (g, g + strlen (g)) + L"\\x", ""); }
+		RegSetKeyValueW (HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", REG_SZ, L"c:/WaveEQ-sample", 34);
+		open (I[0], 2.f); auto at = [] (int x, int y) { click (x * 2, y * 2); }; auto pick = [&] (int row) { at (100, 270 + 40 * row); }; auto name = [&] (const wchar_t* n) { at (90, 100); typeIn (n); };
+		name (L"Game"); at (560, 38); name (L"Music"); at (170, 138); at (780, 38); name (L"Browser"); at (170, 138); pick (2); at (990, 38); name (L"Voice chat"); pick (5);
+		at (350, 38); pick (0); picture ("shot-game");
+		at (560, 38); pick (4); drag (331 * 2, 653 * 2, 345 * 2, 653 * 2); at (914, 112); typeIn (L"Late set"); picture ("shot-music");
+		at (350, 38); at (940, 593); at (353, 545); picture ("shot-advanced"); at (1044, 543); picture ("shot-auto-switch");
+		at (1040, 545); pump (6000); for (int n : {1, 5, 6}) { at (330 + 285 * (n % 3), 202 + 38 * (n / 3)); } picture ("shot-add-games");
+		shut (); for (auto& i : I) drop (i); printf ("Pictures saved\n"); return 0;
+	}
 	if (second) { open (I[0]); click (100, 252 + 18 + 40 * 7); ok (GetFileAttributesW (file.c_str ()) != INVALID_FILE_ATTRIBUTES, "settings file exists on the next run"); FILE* f = fopen ("build/state.bin", "rb"); char b[8192]; int n = (int)fread (b, 1, 8192, f); fclose (f); MemoryStream s (b, n); ok (I[1].c->setState (&s) == kResultOk && has (I[1], "Spotify") && has (I[1], "Late set"), "a channel comes back after a restart"); pump (200); shot ("s2_restored");
 		auto front = [] (const wchar_t* exe) { STARTUPINFOW si = {sizeof si}; PROCESS_INFORMATION pi = {}; wchar_t c[300]; wcscpy (c, exe); CreateProcessW (exe, 0, 0, 0, 0, 0, 0, 0, &si, &pi); pump (5000); return pi; };
 		// a person choosing a file in the Open box

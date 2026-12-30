@@ -29,9 +29,14 @@ build\host_test.exe build\WaveEQ.dll
 ```
 
 > [!WARNING]
-> The test mixer deletes `%APPDATA%\WaveEQ\settings.txt` when it starts. Back yours up first. Its second mode (`host_test.exe build\WaveEQ.dll second`) also creates sample game folders on `C:` and changes Steam's saved folder in the registry. Only use that mode in Wine or a virtual machine.
+> The test mixer deletes `%APPDATA%\WaveEQ\settings.txt` when it starts. Back yours up first. Its two extra modes also create sample game folders on `C:` and change Steam's saved folder in the registry. Only use those in Wine or a virtual machine.
 
-Both run on every push, except the second mode.
+| Mode | What it does |
+| --- | --- |
+| `host_test.exe build\WaveEQ.dll second` | Tests a restart, finding games, the file selector and game switching. Run it after the plain test, in Wine |
+| `host_test.exe build\WaveEQ.dll shots` | Makes the pictures used in these docs, at double size |
+
+Everything except `second` runs on every push, and the pictures are attached to each build.
 
 ## Releasing
 

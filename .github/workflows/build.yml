@@ -37,6 +37,9 @@ jobs:
       - name: Use the plugin in a test mixer
         shell: cmd
         run: build\host_test.exe build\WaveEQ.dll
+      - name: Readme pictures
+        shell: cmd
+        run: build\host_test.exe build\WaveEQ.dll shots
       - name: Pictures of the window
         if: always()
         shell: pwsh

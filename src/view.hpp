@@ -580,11 +580,11 @@ private:
 		for (int k = first; k < std::min ((int)rules.size (), first + rows * cols); ++k)
 		{
 			const Rule r = rules[k]; const int j = k - first; const float rx = x + (j % cols) * (cw + g), ry = y0 + (j / cols) * rh;
-			Profile p; const bool known = find (r.id, p); const float half = cw * .5f;
+			Profile p; const bool known = find (r.id, p); const float half = cw * .42f;
 			const gp::RectF nr (rx, ry + 2, half - 8, rh - 4); bool front; { Lock g2 (gLock); auto* q = ruleFor (gFrontPath); front = q && *q == r; }
 			if (typing == kRenameGame && r == targetGame) field (rx, ry + 2, half - 8, rh - 5);
 			else { text (r.label, rx - 3, ry + 7, half - 4, 14, front || over (nr) ? kRed : kInk, true); auto& h = hit (nr.X, nr.Y, nr.Width, nr.Height, [=, this] { gameMenu (r); }); h.right = h.click; h.wheel = wheel; }
-			const gp::RectF pr (rx + half, ry + 2, half - 30, rh - 4); text (known ? p.name : L"Choose a profile", rx + half, ry + 7, half - 46, 14, over (pr) ? kRed : kInk);
+			const gp::RectF pr (rx + half, ry + 2, cw - half - 30, rh - 4); text (known ? p.name : L"Choose a profile", rx + half, ry + 7, cw - half - 44, 14, over (pr) ? kRed : kInk);
 			gp::Pen pen (kRed, 1.8f); const float ax = rx + cw - 42; gp::PointF t[] = {{ax, ry + 15}, {ax + 4, ry + 19}, {ax + 8, ry + 15}}; G->DrawLines (&pen, t, 3);
 			hit (pr.X, pr.Y, pr.Width, pr.Height, [=, this] { auto id = pickProfile (r.id); if (id.empty ()) return; { Lock g2 (gLock); for (auto& e : gRules) if (e == r) e.id = id; } if (keep ()) { Profile n; find (id, n); tell (r.label + L" will use " + n.name + L"."); } }).wheel = wheel;
 			const gp::RectF xr (rx + cw - 26, ry + 3, 26, rh - 6); gp::Pen xp (over (xr) ? kRed : kSoft, 1.7f); const float cx = rx + cw - 13, cy = ry + rh / 2; G->DrawLine (&xp, cx - 4, cy - 4, cx + 4, cy + 4); G->DrawLine (&xp, cx + 4, cy - 4, cx - 4, cy + 4);
@@ -602,15 +602,17 @@ private:
 		SendMessageW (edit, WM_SETFONT, (WPARAM)font, TRUE);
 	}
 	void paintNow () { InvalidateRect (wnd, nullptr, FALSE); UpdateWindow (wnd); }
+	void render (HDC d, const RECT& r, gp::TextRenderingHint hint)
+	{
+		gp::Graphics g (d); g.SetSmoothingMode (gp::SmoothingModeAntiAlias); g.SetPixelOffsetMode (gp::PixelOffsetModeHalf); g.SetTextRenderingHint (hint); g.ScaleTransform (scale, scale);
+		G = &g; W = r.right / scale; H = r.bottom / scale; draw (); G = nullptr;
+	}
 	void paint ()
 	{
 		drawn = gUi;
 		PAINTSTRUCT ps; HDC d = BeginPaint (wnd, &ps); RECT r; GetClientRect (wnd, &r);
 		HDC mem = CreateCompatibleDC (d); HBITMAP bm = CreateCompatibleBitmap (d, std::max (1L, r.right), std::max (1L, r.bottom)); HGDIOBJ o = SelectObject (mem, bm);
-		{
-			gp::Graphics g (mem); g.SetSmoothingMode (gp::SmoothingModeAntiAlias); g.SetTextRenderingHint (gp::TextRenderingHintClearTypeGridFit); g.ScaleTransform (scale, scale);
-			G = &g; W = r.right / scale; H = r.bottom / scale; draw (); G = nullptr;
-		}
+		render (mem, r, gp::TextRenderingHintClearTypeGridFit);
 		BitBlt (d, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY); SelectObject (mem, o); DeleteObject (bm); DeleteDC (mem); EndPaint (wnd, &ps);
 		if (typing != kNone) { RECT e; GetWindowRect (edit, &e); MapWindowPoints (nullptr, wnd, (POINT*)&e, 2); const int ex = (int)(editAt.X * scale), ey = (int)(editAt.Y * scale); if (e.left != ex || e.top != ey) MoveWindow (edit, ex, ey, (int)(editAt.Width * scale), (int)(editAt.Height * scale), TRUE); }
 	}
@@ -644,6 +646,7 @@ private:
 			case WM_TIMER: if (drawn != gUi) InvalidateRect (h, nullptr, FALSE); return 0;
 			case WM_ERASEBKGND: return 1;
 			case WM_PAINT: paint (); return 0;
+			case WM_PRINTCLIENT: { RECT r; GetClientRect (h, &r); render ((HDC)a, r, gp::TextRenderingHintAntiAlias); return 0; } // clean pictures at any size
 			case WM_LBUTTONDOWN:
 			case WM_LBUTTONDBLCLK:
 			{
