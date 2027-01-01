@@ -8,7 +8,8 @@
 
 1. the box at the top is ticked for this channel;
 2. the game is in the list;
-3. the channel has no unsaved changes.
+3. the channel has no unsaved changes;
+4. you didn't pick another profile during this game. If you did, it holds until the game closes.
 
 If the game's name isn't red while it's running, click the name and choose a different `.exe`. **Add games** also shows what is open now, which is a quick way to find the right one.
 

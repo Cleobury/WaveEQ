@@ -1,5 +1,13 @@
 # Changes
 
+## 0.3.1
+
+- Auto-switch goes back to your default profile when a game closes.
+- Picking a profile during a game holds until it closes. Saving changes to a game's profile makes that game use them.
+- Channels with auto-switch on are marked Auto.
+- The window reopens on the view you last used.
+- Wider game list, so names fit.
+
 ## 0.3.0
 
 - Add games from a list of what's open, installed games and other apps, with a file selector for anything else.

@@ -15,7 +15,7 @@
 #include <mutex>
 #include <set>
 #include "profiles.hpp"
-#define WEQ_VERSION "0.3.0"
+#define WEQ_VERSION "0.3.1"
 
 namespace weq
 {
@@ -26,6 +26,12 @@ struct Live // one channel's settings
 	std::wstring name;
 	Profile cur[2];
 	bool edited[2] = {false, false};
+	// While a listed game is open the channel is "away" on that game's profile, and `home` is the default you picked.
+	bool away = false;
+	Profile home;
+	std::wstring game, gamePath, holdPath;
+	DWORD gamePid = 0, holdPid = 0; // hold: you picked something else during this game, so leave it alone
+	const Profile& base () const { return away ? home : cur[kGames]; }
 	Profile& now () { return cur[kind]; }
 	const Profile& now () const { return cur[kind]; }
 };
@@ -52,7 +58,7 @@ inline std::set<std::wstring> gFavs;
 inline std::vector<Rule> gRules;
 inline std::vector<std::wstring> gRecent; // full paths
 inline std::wstring gFront, gFrontPath, gNews;
-inline int gNumber = 0;
+inline int gNumber = 0, gTab = 0; // gTab: the view you last used
 inline bool gLoaded = false;
 using Lock = std::lock_guard<std::recursive_mutex>;
 
@@ -89,13 +95,21 @@ inline bool find (const std::wstring& id, Profile& out)
 	for (auto& p : allProfiles ()) if (p.id == id) { out = p; return true; }
 	return false;
 }
-inline void use (const InstP& i, const Profile& p) { change (i, [&] (Live& l) { l.cur[p.kind] = p; l.edited[p.kind] = false; l.off = false; }); }
+inline void put (const InstP& i, const Profile& p) { change (i, [&] (Live& l) { l.cur[p.kind] = p; l.edited[p.kind] = false; l.off = false; }); }
+inline void use (const InstP& i, const Profile& p) // your own choice: it becomes the channel's default
+{
+	change (i, [&] (Live& l) {
+		l.cur[p.kind] = p; l.edited[p.kind] = false; l.off = false;
+		if (p.kind == kGames && l.away) { l.away = false; l.holdPath = l.gamePath; l.holdPid = l.gamePid; l.gamePid = 0; }
+	});
+}
 
 // ---- a channel's state, kept by the mixer
 inline std::wstring stateText (const Live& l)
 {
 	std::wstring s = L"WaveEQ1\nch\t" + std::to_wstring (l.kind) + L"\t" + std::to_wstring (l.off) + L"\t" + std::to_wstring (l.autoOn) + L"\t" + clean (l.name, 24);
 	for (int k = 0; k < 2; ++k) s += L"\nset\t" + std::to_wstring (l.edited[k]) + L"\t" + toText (l.cur[k]);
+	if (l.away) s += L"\nhome\t" + clean (l.game, 40) + L"\t" + toText (l.home);
 	return s;
 }
 inline bool readState (const std::wstring& t, Live& l)
@@ -112,6 +126,8 @@ inline bool readState (const std::wstring& t, Live& l)
 		if (f.size () < 2 || !fromFields (f, 2, n.cur[k])) return false;
 		n.cur[k].kind = k; n.edited[k] = f[1] == L"1";
 	}
+	if (lines.size () > 4)
+		if (auto f = split (lines[4], L'\t'); f[0] == L"home" && f.size () > 2 && fromFields (f, 2, n.home) && n.home.kind == kGames) { n.away = true; n.game = clean (f[1], 40); }
 	l = n;
 	return true;
 }
@@ -145,6 +161,7 @@ inline bool saveShared ()
 {
 	Lock g (gLock);
 	std::wstring s = L"WaveEQ settings 1\n";
+	s += L"view\t" + std::to_wstring (gTab) + L"\n";
 	for (auto& f : gFavs) s += L"fav\t" + f + L"\n";
 	for (auto& r : gRules) s += L"game\t" + clean (r.exe, 100) + L"\t" + clean (r.label, 60) + L"\t" + r.id + L"\t" + clean (r.path, 500) + L"\n";
 	for (auto& p : gUser) s += L"profile\t" + toText (p) + L"\n";
@@ -163,6 +180,7 @@ inline void loadShared ()
 		for (auto& line : split (wide (t), L'\n'))
 		{
 			auto f = split (line, L'\t'); Profile p;
+			if (f[0] == L"view" && f.size () == 2) gTab = (int)lim ((double)wcstol (f[1].c_str (), nullptr, 10), 0, 2);
 			if (f[0] == L"fav" && f.size () == 2) gFavs.insert (f[1]);
 			if (f[0] == L"game" && f.size () >= 4) gRules.push_back ({f[1], f[2], f[3], f.size () > 4 ? f[4] : L""});
 			if (f[0] == L"profile" && fromFields (f, 1, p) && p.user ()) gUser.push_back (p);
@@ -261,26 +279,63 @@ inline const Rule* ruleFor (const std::wstring& path) // call with gLock held
 	for (auto& r : gRules) if (!r.exe.empty () && !r.path.empty () && same (r.exe, fileOf (path)) && GetFileAttributesW (r.path.c_str ()) == INVALID_FILE_ATTRIBUTES) { one = &r; ++n; }
 	return n == 1 ? one : nullptr;
 }
-inline void applyRule (const std::wstring& path)
+inline bool running (const std::wstring& path, DWORD pid)
+{
+	if (!pid) return false;
+	HANDLE h = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+	if (!h) return GetLastError () == ERROR_ACCESS_DENIED;
+	DWORD code = 0; const bool live = GetExitCodeProcess (h, &code) && code == STILL_ACTIVE;
+	CloseHandle (h);
+	return live && same (pathOf (pid), path); // Windows reuses numbers, so check it's still the same program
+}
+// Gives a game's channels its profile. Each one remembers its default, to go back to when the game closes.
+inline void applyRule (const std::wstring& path, DWORD pid)
 {
 	Lock g (gLock);
-	if (auto* found = ruleFor (path))
+	auto* found = ruleFor (path); if (!found) return;
+	const Rule r = *found;
+	Profile p; if (!find (r.id, p) || p.kind != kGames) return;
+	std::wstring moved, kept; int n = 0;
+	for (auto& i : gInsts)
 	{
-		const Rule r = *found;
-		Profile p; if (!find (r.id, p) || p.kind != kGames) return;
-		std::wstring moved, kept; int n = 0;
-		for (auto& i : gInsts)
-		{
-			const Live l = look (i);
-			if (l.kind != kGames || !l.autoOn || l.cur[kGames].id == p.id) continue;
-			if (l.edited[kGames]) { kept = l.name; continue; }
-			change (i, [&] (Live& v) { v.cur[kGames] = p; }); // a channel you turned off stays off
-			moved = l.name; ++n;
-		}
-		if (n) gNews = r.label + L" is in front, so " + (n == 1 ? moved + L" uses " : std::to_wstring (n) + L" channels use ") + p.name + L".";
-		else if (!kept.empty ()) gNews = r.label + L" is in front, but " + kept + L" has unsaved changes, so it stayed as it is.";
-		return;
+		const Live l = look (i);
+		if (l.kind != kGames || !l.autoOn || (l.holdPid == pid && same (l.holdPath, path))) continue;
+		const bool there = l.cur[kGames].id == p.id;
+		if (l.away && there && l.gamePid == pid && l.game == r.label) continue;
+		if (l.edited[kGames] && !(l.away && there)) { kept = l.name; continue; }
+		change (i, [&] (Live& v) { // a channel you turned off stays off
+			if (!v.away) v.home = v.cur[kGames];
+			if (!there) v.cur[kGames] = p;
+			v.away = true; v.game = r.label; v.gamePath = path; v.gamePid = pid; v.holdPid = 0;
+		});
+		if (!there) { moved = l.name; ++n; }
 	}
+	if (n) gNews = r.label + L" is in front, so " + (n == 1 ? moved + L" uses " : std::to_wstring (n) + L" channels use ") + p.name + L".";
+	else if (!kept.empty ()) gNews = r.label + L" is in front, but " + kept + L" has unsaved changes, so it stayed as it is.";
+}
+// Sends channels back to their default once their game has closed, left the list, or auto-switch is off.
+inline void goHome ()
+{
+	Lock g (gLock);
+	std::wstring back, to, game; int n = 0;
+	for (auto& i : gInsts)
+	{
+		const Live l = look (i);
+		if (l.holdPid && !running (l.holdPath, l.holdPid)) change (i, [] (Live& v) { v.holdPid = 0; v.holdPath.clear (); });
+		if (!l.away || (l.autoOn && ruleFor (l.gamePath) && running (l.gamePath, l.gamePid))) continue;
+		if (l.edited[kGames]) { if (l.gamePid) change (i, [] (Live& v) { v.gamePid = 0; }); continue; } // waits for you to save or undo
+		change (i, [] (Live& v) { v.cur[kGames] = v.home; v.away = false; v.gamePid = 0; });
+		if (l.cur[kGames].id != l.home.id) { back = l.name; to = l.home.name; game = l.game; ++n; }
+	}
+	if (n == 1) gNews = back + L" is back to " + to + L" after " + game + L".";
+	if (n > 1) gNews = std::to_wstring (n) + L" channels are back to their defaults after " + game + L".";
+}
+inline std::wstring gGamePath; // the last listed game that was in front
+inline DWORD gGamePid = 0;
+inline void applyRunning () // after a change to the list or the tick box
+{
+	Lock g (gLock);
+	if (running (gGamePath, gGamePid)) applyRule (gGamePath, gGamePid);
 }
 inline void watchGames ()
 {
@@ -288,18 +343,23 @@ inline void watchGames ()
 	const ULONGLONG t = GetTickCount64 ();
 	if (t - last < 700) return;
 	last = t;
+	static DWORD before = 0;
 	DWORD pid = 0;
 	if (HWND w = GetForegroundWindow ()) GetWindowThreadProcessId (w, &pid);
-	const std::wstring full = pid ? pathOf (pid) : L"", e = fileOf (full);
 	Lock g (gLock);
-	if (same (full, gFrontPath)) return;
-	gFront = e; gFrontPath = full;
-	if (ordinary (e))
+	if (pid != before)
 	{
-		gRecent.erase (std::remove_if (gRecent.begin (), gRecent.end (), [&] (auto& x) { return same (x, full); }), gRecent.end ());
-		gRecent.insert (gRecent.begin (), full);
-		if (gRecent.size () > 8) gRecent.pop_back ();
-		applyRule (full);
+		before = pid;
+		gFrontPath = pid ? pathOf (pid) : L""; gFront = fileOf (gFrontPath); ++gUi;
+		if (ordinary (gFront))
+		{
+			const std::wstring full = gFrontPath;
+			gRecent.erase (std::remove_if (gRecent.begin (), gRecent.end (), [&] (auto& x) { return same (x, full); }), gRecent.end ());
+			gRecent.insert (gRecent.begin (), full);
+			if (gRecent.size () > 8) gRecent.pop_back ();
+			if (ruleFor (full)) { gGamePath = full; gGamePid = pid; applyRule (full, pid); }
+		}
 	}
+	goHome ();
 }
 }

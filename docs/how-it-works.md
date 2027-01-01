@@ -44,6 +44,8 @@ WaveEQ checks the program in front about once a second. It looks for a game in t
 
 Unreal Engine games start through a small launcher. When you choose one, WaveEQ looks for the real `-Shipping.exe` in the folders below it.
 
+When a match comes to the front, each channel remembers its default and takes the game's profile. WaveEQ then checks that the game is still running, and restores the default once it isn't. The default is saved with the channel, so closing Wave Link during a game is safe.
+
 ## What it reads on your PC
 
 - The path of the program in front, and of programs with open windows when you choose **Add games**.

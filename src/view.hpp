@@ -96,7 +96,7 @@ private:
 	Pt dragging;
 	gp::Graphics* G = nullptr;
 	float W = 0, H = 0, mx = -1, my = -1, scroll = 0, dx = 0, dy = 0, dg = 0;
-	int tab = 0, band = 0;
+	int tab = gTab, band = 0;
 	bool onlyFavs = false;
 	Typing typing = kNone;
 	gp::RectF editAt;
@@ -221,13 +221,19 @@ private:
 			Profile p = look (sel).now (); if (!p.user ()) p.note = L"Based on " + p.name + L".";
 			p.id = newId (); p.name = s;
 			{ Lock g (gLock); gUser.insert (gUser.begin (), p); gFavs.insert (p.id); }
-			use (sel, p); if (keep ()) tell (L"Saved as " + s + L".");
+			const Live was = look (sel); put (sel, p);
+			if (was.away && p.kind == kGames) // tuned for a game, so the game keeps it and the default stays yours
+			{
+				{ Lock g (gLock); for (auto& r : gRules) if (r.label == was.game) r.id = p.id; }
+				if (keep ()) tell (L"Saved as " + s + L". " + was.game + L" will use it from now on.");
+			}
+			else if (keep ()) tell (L"Saved as " + s + L".");
 		}
 		if (t == kRenameGame) { { Lock g (gLock); for (auto& r : gRules) if (r == targetGame) r.label = s; } if (keep ()) tell (L"Renamed to " + s + L"."); }
 		if (t == kRenameProfile)
 		{
 			{ Lock g (gLock); for (auto& p : gUser) if (p.id == target) p.name = s; }
-			for (auto& i : insts ()) change (i, [&] (Live& l) { for (auto& p : l.cur) if (p.id == target) p.name = s; });
+			for (auto& i : insts ()) change (i, [&] (Live& l) { for (auto& p : l.cur) if (p.id == target) p.name = s; if (l.home.id == target) l.home.name = s; });
 			if (keep ()) tell (L"Renamed to " + s + L".");
 		}
 	}
@@ -241,6 +247,7 @@ private:
 		{
 			Profile flat; find (p.kind ? L"mflat" : L"flat", flat);
 			{ Lock g (gLock); gUser.erase (std::remove_if (gUser.begin (), gUser.end (), [&] (auto& x) { return x.id == p.id; }), gUser.end ()); gFavs.erase (p.id); for (auto& r : gRules) if (r.id == p.id) r.id = L"flat"; }
+			for (auto& i : insts ()) if (look (i).away && look (i).home.id == p.id) change (i, [&] (Live& l) { l.home = flat; });
 			for (auto& i : insts ()) if (look (i).cur[p.kind].id == p.id) change (i, [&] (Live& l) { l.cur[p.kind] = flat; l.edited[p.kind] = false; });
 			if (keep ()) tell (p.name + L" deleted.");
 		}
@@ -416,7 +423,8 @@ private:
 			const gp::Color c = on ? kInk : kWhite; const bool roomy = w > 110;
 			if (roomy) icon (l.kind, x + 12, 28, on ? kRed : kWhite);
 			const float tx = roomy ? x + 40 : x + 6;
-			text (l.name, tx, 17, x + w - tx - 4, 14.5f, c, true); text (l.off ? L"EQ off" : l.now ().name + (l.edited[l.kind] ? L", edited" : L""), tx, 38, x + w - tx - 4, 13, c);
+			const bool tag = l.kind == kGames && l.autoOn && w > 150; if (tag) text (L"Auto", x + w - 50, 18, 42, 12.5f, c, false, 2);
+			text (l.name, tx, 17, x + w - tx - (tag ? 42 : 4), 14.5f, c, true); text (l.off ? L"EQ off" : l.now ().name + (l.edited[l.kind] ? L", edited" : L""), tx, 38, x + w - tx - 4, 13, c);
 			hit (x, 12, w, 52, [=, this] { sel = i; query.clear (); scroll = 0; band = 0; tell (l.name + L" uses " + l.now ().name + L"."); });
 		}
 		if (all.size () == 1 && W > 860) text (L"Add WaveEQ to another channel and it appears here too.", x0 + w + 20, 28, W - x0 - w - 40, 14, kWhite);
@@ -453,7 +461,7 @@ private:
 			const Profile p = list[k]; const float y = y0 + k * rh - scroll; if (y + rh < y0 || y > y1) continue;
 			const bool on = p.id == L.now ().id, fav = favs.count (p.id); const float vy = std::max (y, y0), vh = std::min (y + rh - 2, y1) - vy; if (vh < 4) continue;
 			if (typing == kRenameProfile && p.id == target) { field (x, y + 3, iw, 32); continue; }
-			if (on) box (x, y, iw, rh - 2, 5, kRed); else if (over (gp::RectF (x, vy, iw, vh))) box (x, y, iw, rh - 2, 5, kZone2);
+			if (on) box (x, y, iw, rh - 2, 5, kRed); else if (L.kind == kGames && L.away && p.id == L.home.id) box (x, y + .5f, iw, rh - 3, 5, kWhite, &kRed); // your default, waiting else if (over (gp::RectF (x, vy, iw, vh))) box (x, y, iw, rh - 2, 5, kZone2);
 			const gp::Color c = on ? kWhite : kInk;
 			gp::PointF t[23]; for (int j = 0; j < 23; ++j) t[j] = gp::PointF (x + 10 + j * 1.6f, y + 19 - (float)lim (curveDb (p, 20 * std::pow (1000., j / 22.), false) * .95, -13, 13));
 			gp::Pen pen (c, 1.8f); pen.SetLineJoin (gp::LineJoinRound); G->DrawLines (&pen, t, 23);
@@ -479,9 +487,9 @@ private:
 		else if (edited)
 		{
 			put (L"Save as new", 1, 116, [this] { type (kSaveAs, L"My profile"); });
-			put (L"Undo changes", 0, 124, [=, this] { Profile q; if (!find (L.now ().id, q)) find (L.kind ? L"mflat" : L"flat", q); use (sel, q); band = 0; tell (L"Changes undone."); });
+			put (L"Undo changes", 0, 124, [=, this] { Profile q; if (!find (L.now ().id, q)) find (L.kind ? L"mflat" : L"flat", q); weq::put (sel, q); band = 0; tell (L"Changes undone."); });
 		}
-		text (p.name, x - 5, 86, bx - x, 29, kInk, true, 0, true); text (p.note, x - 3, 124, bx - x, 14, kSoft);
+		text (p.name, x - 5, 86, bx - x, 29, kInk, true, 0, true); text (!music && L.away ? L.game + (L.gamePid ? L" is open. Back to " + L.home.name + L" when it closes." : L" has closed. Save or undo your changes to go back to " + L.home.name + L".") : p.note, x - 3, 124, bx - x, 14, kSoft);
 
 		const float panel = tab == 0 ? 78.f : tab == 1 ? 128.f : 172.f, gy = 154, gb = H - 40 - panel - 56, gh = gb - gy;
 		drawGraph (L, x, gy, w, gh);
@@ -489,7 +497,7 @@ private:
 		const float ly = gb + 10; gp::Pen q (kRed, 4), l (kInk, 2); l.SetDashStyle (gp::DashStyleDash);
 		G->DrawLine (&q, x, ly + 17, x + 26, ly + 17); text (L"When it's quiet", x + 32, ly + 7, 140, 13.5f, kInk); G->DrawLine (&l, x + 160, ly + 17, x + 186, ly + 17); text (L"When it gets loud", x + 192, ly + 7, 150, 13.5f, kInk);
 		std::vector<std::wstring> tabs = {L"Simple", L"Advanced"}; if (!music) tabs.push_back (L"Auto-switch"); const float tw = tabs.size () * 104.f;
-		choice (r - tw, ly, tw, 34, tabs, tab, [this] (int k) { tab = k; ++gUi; }, kPanel);
+		choice (r - tw, ly, tw, 34, tabs, tab, [this] (int k) { tab = k; { Lock g (gLock); gTab = k; } ++gUi; keep (); }, kPanel);
 		const float py = ly + 46;
 		if (tab == 0) drawSimple (p, music, x, py, w); else if (tab == 1) drawAdvanced (p, x, py, w); else drawGames (L, x, py, w, panel);
 		text (msg, x - 3, H - 30, w - 110, 13.5f, kInk);
@@ -568,8 +576,8 @@ private:
 		const bool on = L.autoOn; const gp::RectF c (x, y, 330, 32);
 		if (on) box (x, y + 6, 20, 20, 4, kRed); else box (x, y + 6, 20, 20, 4, kWhite, &kEdge);
 		if (on) { gp::Pen p (kWhite, 2.4f); gp::PointF t[] = {{x + 5, y + 16}, {x + 9, y + 20}, {x + 15, y + 11}}; G->DrawLines (&p, t, 3); }
-		text (L"Switch " + L.name + L" when a game is in front", x + 27, y + 6, w - 150, 14, kInk, true);
-		hit (c.X, c.Y, c.Width, c.Height, [=, this] { change (sel, [&] (Live& l) { l.autoOn = !on; }); tell (on ? L"Auto-switching is off for " + L.name + L"." : L"Auto-switching is on for " + L.name + L"."); if (!on) { Lock g (gLock); applyRule (gFrontPath); } });
+		text (L"Use a game's profile while it's open, otherwise " + L.base ().name, x + 27, y + 6, w - 150, 14, kInk, true);
+		hit (c.X, c.Y, c.Width, c.Height, [=, this] { change (sel, [&] (Live& l) { l.autoOn = !on; }); tell (on ? L"Auto-switching is off for " + L.name + L"." : L"Auto-switching is on for " + L.name + L"."); if (!on) applyRunning (); });
 		button (x + w - 112, y, 112, 34, L"Add games", 1, [this] { showPicker (); });
 		std::vector<Rule> rules; { Lock g (gLock); rules = gRules; }
 		const int cols = w > 1150 ? 3 : 2; const float g = 28, cw = (w - g * (cols - 1)) / cols; const float y0 = y + 42, rh = 34; const int rows = (int)((h - 42) / rh);
@@ -586,7 +594,7 @@ private:
 			else { text (r.label, rx - 3, ry + 7, half - 4, 14, front || over (nr) ? kRed : kInk, true); auto& h = hit (nr.X, nr.Y, nr.Width, nr.Height, [=, this] { gameMenu (r); }); h.right = h.click; h.wheel = wheel; }
 			const gp::RectF pr (rx + half, ry + 2, cw - half - 30, rh - 4); text (known ? p.name : L"Choose a profile", rx + half, ry + 7, cw - half - 44, 14, over (pr) ? kRed : kInk);
 			gp::Pen pen (kRed, 1.8f); const float ax = rx + cw - 42; gp::PointF t[] = {{ax, ry + 15}, {ax + 4, ry + 19}, {ax + 8, ry + 15}}; G->DrawLines (&pen, t, 3);
-			hit (pr.X, pr.Y, pr.Width, pr.Height, [=, this] { auto id = pickProfile (r.id); if (id.empty ()) return; { Lock g2 (gLock); for (auto& e : gRules) if (e == r) e.id = id; } if (keep ()) { Profile n; find (id, n); tell (r.label + L" will use " + n.name + L"."); } }).wheel = wheel;
+			hit (pr.X, pr.Y, pr.Width, pr.Height, [=, this] { auto id = pickProfile (r.id); if (id.empty ()) return; { Lock g2 (gLock); for (auto& e : gRules) if (e == r) e.id = id; } applyRunning (); if (keep ()) { Profile n; find (id, n); tell (r.label + L" will use " + n.name + L"."); } }).wheel = wheel;
 			const gp::RectF xr (rx + cw - 26, ry + 3, 26, rh - 6); gp::Pen xp (over (xr) ? kRed : kSoft, 1.7f); const float cx = rx + cw - 13, cy = ry + rh / 2; G->DrawLine (&xp, cx - 4, cy - 4, cx + 4, cy + 4); G->DrawLine (&xp, cx + 4, cy - 4, cx - 4, cy + 4);
 			hit (xr.X, xr.Y, xr.Width, xr.Height, [=, this] { { Lock g2 (gLock); gRules.erase (std::remove_if (gRules.begin (), gRules.end (), [&] (auto& e) { return e == r; }), gRules.end ()); } if (keep ()) tell (r.label + L" removed."); });
 			gp::Pen lp (kLine, 1); G->DrawLine (&lp, rx, ry + rh, rx + cw, ry + rh);

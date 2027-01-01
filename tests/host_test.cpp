@@ -39,6 +39,7 @@ int main (int ac, char** av)
 	setvbuf (stdout, 0, _IONBF, 0);
 	wchar_t ad[MAX_PATH]; SHGetFolderPathW (0, CSIDL_APPDATA, 0, 0, ad); std::wstring file = std::wstring (ad) + L"\\WaveEQ\\settings.txt";
 	const std::string mode = ac > 2 ? av[2] : ""; const bool second = mode == "second", shots = mode == "shots"; if (!second) DeleteFileW (file.c_str ());
+	if (second) { if (FILE* f = _wfopen (file.c_str (), L"ab")) { fputs ("view\t0\n", f); fclose (f); } }
 	HMODULE m = LoadLibraryA (av[1]); if (!m) { printf ("FAIL load %lu\n", GetLastError ()); return 1; }
 	((bool (*) ())GetProcAddress (m, "InitDll")) (); F = ((IPluginFactory * (PLUGIN_API*)())GetProcAddress (m, "GetPluginFactory")) (); F->getClassInfo (0, &ci); printf ("     %s\n", ci.name);
 	WNDCLASSA wc = {}; wc.lpfnWndProc = DefWindowProcA; wc.lpszClassName = "H"; RegisterClassA (&wc);
@@ -78,9 +79,14 @@ int main (int ac, char** av)
 		choose (L"", 430, by); ok (true, "cancelling is harmless");
 		choose (g1.c_str (), 430, by); click (100, 252 + 18 + 40 * 5); choose (g2.c_str (), 430, by); ok (listed ("race\tC:\\A\\game.exe") && listed ("voice\tC:\\B\\game.exe"), "two games with the same file name can both be listed"); TerminateProcess (pi.hProcess, 0); pump (1200); click (1050, 112); shot ("s2_many"); u = st;
 		std::string music = state (I[1]); click (100, 252 + 18 + 40 * 7);
-		pi = front (u.c_str ()); ok (has (I[0], "race\tRacing"), "opening the game switches its profile"); shot ("s2_switched"); TerminateProcess (pi.hProcess, 0); pump (1200);
-		pi = front (g2.c_str ()); ok (has (I[0], "voice\tDialogue"), "game.exe in B gets B's profile"); TerminateProcess (pi.hProcess, 0); pump (1200);
-		pi = front (g1.c_str ()); ok (has (I[0], "race\tRacing"), "game.exe in A gets A's profile"); TerminateProcess (pi.hProcess, 0); pump (1200);
+		auto now = [&] (const char* id) { return has (I[0], (std::string ("set\t0\t") + id + "\t").c_str ()); }; auto shutGame = [] (PROCESS_INFORMATION& g) { TerminateProcess (g.hProcess, 0); WaitForSingleObject (g.hProcess, 3000); CloseHandle (g.hProcess); CloseHandle (g.hThread); pump (2000); };
+		ok (now ("flat"), "the default is Flat before any game"); pi = front (u.c_str ()); ok (now ("race"), "opening a game switches its profile"); ok (has (I[0], "home\t"), "and the default is remembered"); shot ("s2_switched");
+		SetForegroundWindow (win); pump (1800); ok (now ("race"), "alt-tabbing away changes nothing"); shutGame (pi); ok (now ("flat") && !has (I[0], "home\t"), "closing the game goes back to the default"); shot ("s2_back");
+		pi = front (g2.c_str ()); ok (now ("voice"), "game.exe in B gets B's profile"); auto pi2 = front (g1.c_str ()); ok (now ("race"), "a second game takes over"); shutGame (pi2); shutGame (pi); ok (now ("flat"), "closing both goes back to the default");
+		pi = front (g1.c_str ()); click (100, 252 + 18 + 40 * 7 - 40 * 5); { std::string mine = state (I[0]); ok (!has (I[0], "home\t") && !now ("race"), "picking a profile during a game takes over"); SetForegroundWindow (win); pump (900); HWND gw = FindWindowW (L"Notepad", 0); SetForegroundWindow (gw); pump (1800); ok (state (I[0]) == mine, "and holds when you return to the game"); shutGame (pi); ok (state (I[0]) == mine, "and is the default afterwards"); pi = front (g1.c_str ()); ok (now ("race"), "next time, the game's own profile is used again"); }
+		std::string mid = state (I[0]); click (1044 - 208, 499); drag (330, 653, 380, 653); ok (has (I[0], "set\t1\trace"), "tweak during a game"); shutGame (pi); ok (has (I[0], "set\t1\trace"), "closing it doesn't throw away unsaved changes"); shot ("s2_unsaved"); click (1096 - 116 - 8 - 58, 112); typeIn (L"My race"); pump (1500); ok (!has (I[0], "home\t") && !now ("race"), "saving them, then back to the default"); ok (listed ("\tMy race\t"), "the tuned profile is kept"); pi = front (g1.c_str ()); ok (has (I[0], "\tMy race\t"), "and the game now uses it"); shutGame (pi);
+		{ MemoryStream ms ((void*)mid.data (), mid.size ()); ok (I[2].c->setState (&ms) == kResultOk, "load a channel saved mid-game"); pump (1800); ok (!has (I[2], "home\t") && !has (I[2], "set\t0\trace"), "if Wave Link closes mid-game, it comes back on the default"); }
+		click (1044, 593); shut (); open (I[0]); shot ("s2_reopened"); ok (listed ("view\t2"), "the window reopens on the view you last used");
 		ok (state (I[1]) == music, "the music channel is untouched");
 		shut (); for (auto& i : I) drop (i); printf ("%d failures\n", bad); return bad; }
 	ok (fabs (gain (I[0], 1000)) < .02, "starts flat: adding it changes nothing");

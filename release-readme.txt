@@ -1,4 +1,4 @@
-WaveEQ 0.3.0
+WaveEQ 0.3.1
 A game and music equalizer for Wave Link. One window controls every channel.
 
 INSTALL
@@ -15,8 +15,8 @@ USE
   Double-click the graph to add one.
 - Double-click a slider to reset it. Scroll over it for small steps.
 - Right-click one of your own profiles to rename or delete it.
-- Auto-switch changes a game channel's profile when a listed game comes to the front. The
-  profile stays when you switch to another app. Untick it on channels that shouldn't change.
+- The profile you pick is the channel's default. With Auto-switch on, a listed game's profile
+  takes over while that game is open. Untick it on channels that shouldn't change.
 - Add games lists what's open now, then your installed games, then other apps. If something is
   missing, choose its .exe. Click a game's name to rename it or point it at a different .exe.
 - Footsteps, Harshness and Boom control learn each channel's usual level over about ten

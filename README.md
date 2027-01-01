@@ -9,7 +9,7 @@ A game and music equalizer for [Elgato Wave Link](https://www.elgato.com/) on Wi
 - **Game and music profiles.** Sixteen built in, eight of each. Change one and save it as your own.
 - **An EQ that reacts.** Footsteps are lifted only while the game is quiet. Bass and sharp highs are held back only when they get loud. The solid line shows the quiet sound and the dashed line the loud one.
 - **Every channel in one window.** Give games one profile and music another without opening each plugin.
-- **Switches with your games.** Pick from your installed games, and the profile changes when one comes to the front. Music channels are never touched.
+- **Switches with your games.** Pick from your installed games, and its profile takes over while it's open. Your default returns when it closes. Music channels are never touched.
 - **Clean when flat.** The Flat profile passes audio through bit for bit.
 
 | Music | Add games |
